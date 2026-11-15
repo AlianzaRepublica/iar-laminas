@@ -22,14 +22,15 @@ Las compartimos con la esperanza de que te sirvan para:
 
 ## 🗂️ ¿Cómo encuentro una prédica?
 
-Cada archivo lleva la fecha, el título y el nombre de quien predicó:
+Las láminas están organizadas por año y por mes 📅: entra a la carpeta del año y luego a la del mes en que se predicó.
 
 ```
-AAAAMMDD-Titulo-del-Sermon-Predicador.pdf
-20261115-Mi-Vida-y-Mi-Servicio-Aportan-al-Desarrollo-del-Pais-Luis-Solis.pdf
+2026/
+└── 11 Noviembre 2026/
+    └── 20261115-Mi-Vida-y-Mi-Servicio-Aportan-al-Desarrollo-del-Pais-Luis-Solis.pdf
 ```
 
-Así quedan ordenados solitos por fecha 📅, con los más recientes al final de la lista. Cada PDF trae una lámina por página, en formato de pantalla (16:9), y se abre rapidito en el celular.
+Cada archivo lleva la fecha, el título y el nombre de quien predicó (`AAAAMMDD-Titulo-del-Sermon-Predicador.pdf`), así que dentro de cada mes quedan ordenados solitos por fecha. Cada PDF trae una lámina por página, en formato de pantalla (16:9), y se abre rapidito en el celular 📱.
 
 ## 🙏 Gracias a nuestro equipo
 
@@ -39,7 +40,7 @@ Las láminas las preparo yo, Jonathan Proaño, con la ayuda de Claude Code y del
 
 ## 📜 Puedes usarlas, con cariño y atribución
 
-Todo el contenido está bajo la licencia [CC BY-NC-SA 4.0](LICENSE) (Creative Commons Atribución-NoComercial-CompartirIgual 4.0 Internacional). En palabras sencillas:
+Todo el contenido está bajo la licencia [CC BY-NC-SA 4.0](LICENSE) (Creative Commons Atribución-NoComercial-CompartirIgual 4.0 Internacional); por eso verás un pequeño «CC BY-NC-SA 4.0» en la esquina de cada lámina. En palabras sencillas:
 
 - ✅ **Puedes** descargarlas, compartirlas, proyectarlas en tu iglesia o en tu grupo, y adaptarlas.
 - ✍️ **Menciona** a quien predicó, a la Iglesia Alianza República y este repositorio.
