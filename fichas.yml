@@ -1,0 +1,120 @@
+# Fichas de las láminas · Iglesia Alianza República
+#
+# Es el ÚNICO archivo que se edita a mano para publicar las láminas. En cada push a
+# main, la Action «Publicar láminas» lo lee y arma el catálogo que muestra la web.
+#
+# - etiquetas: la lista cerrada de temas. Cada sermón lleva hasta 3.
+# - predicadores: cómo mostrar un nombre que viene distinto dentro del PDF.
+# - sermones: una ficha por PDF; la clave es el nombre del archivo sin «.pdf».
+#   · PDF hecho con /sermon: basta con las etiquetas (el título, el predicador,
+#     la fecha y el pasaje ya vienen dentro del PDF).
+#   · PDF de PowerPoint u otro programa: agrega también titulo, predicador y pasaje.
+#     Opcional: «portada: 2» si la primera lámina no sirve de portada.
+
+etiquetas:
+  - Familia
+  - Matrimonio
+  - Padres
+  - Hijos
+  - Niñez
+  - Restauración
+  - Sufrimiento
+  - Sanidad
+  - Fe
+  - Carácter
+  - Evangelio
+  - Gratitud
+  - Servicio
+  - Iglesia
+
+predicadores:
+  Jonathan Ricardo Proaño Alcívar: Jonathan Proaño
+
+sermones:
+  # ── Febrero 2026 ──
+  20260222-Jesus-Nicodemo-y-el-Nuevo-Nacimiento-Estuardo-Figueroa:
+    etiquetas: [Evangelio, Fe]
+
+  # ── Mayo 2026 ──
+  20260503-Jesus-Sana-Sin-Importar-Las-Etiquetas-Jonathan-Proano:
+    etiquetas: [Sanidad, Fe]
+  20260524-Un-Encuentro-con-la-Vida-y-la-Gratitud-Luis-Solis:
+    etiquetas: [Gratitud, Sanidad, Fe]
+  20260531-Crianza-Responsable-de-los-Ninos-Luis-Solis:
+    etiquetas: [Padres, Niñez, Familia]
+  20260531-Dia-del-Nino-Invisibilizacion-de-la-Ninez-Rommel-Salazar:
+    etiquetas: [Niñez, Familia]
+
+  # ── Junio 2026 ──
+  20260601-Un-Solo-Cuerpo-Una-Sola-Mision-Jonathan-Proano:
+    etiquetas: [Iglesia, Servicio]
+  20260607-Formando-Hijos-para-el-Reino-Jonathan-Proano:
+    etiquetas: [Padres, Hijos, Familia]
+  20260614-Cuando-el-Hogar-Calla-las-Consecuencias-de-una-Paternidad-Ausente-Christopher-Montano:
+    etiquetas: [Padres, Familia]
+  20260614-Hijos-Que-Deshonran-a-Sus-Padres-Lecciones-de-la-Vida-de-Absalon-Lenin-Garcia:
+    etiquetas: [Hijos, Padres, Familia]
+  20260621-El-Mejor-Papa-del-Mundo-Luis-Solis:
+    etiquetas: [Padres, Familia]
+  20260628-Autoridad-Espiritual-en-la-Familia-Luis-Solis:
+    etiquetas: [Familia, Padres]
+  20260628-Cuando-el-Favoritismo-Entra-al-Hogar-Lenin-Garcia:
+    etiquetas: [Padres, Hijos, Familia]
+
+  # ── Julio 2026 ──
+  20260707-Volver-a-la-Fortaleza-Josue-Romero:
+    etiquetas: [Restauración, Familia, Fe]
+  20260712-Cuando-Dios-Transforma-el-Dolor-en-Proposito-Christopher-Montano:
+    etiquetas: [Sufrimiento, Fe]
+  20260712-Hijos-de-Familias-Fraccionadas-que-Trascienden-Luis-Solis:
+    etiquetas: [Hijos, Familia, Restauración]
+  20260719-Como-un-Hijo-Puede-Alegrar-o-Romper-un-Hogar-Jonathan-Proano:
+    etiquetas: [Hijos, Familia, Carácter]
+  20260719-Hijos-de-Bendicion-o-Hijos-que-te-Llevan-a-la-Quiebra-Luis-Solis:
+    etiquetas: [Padres, Hijos, Carácter]
+
+  # ── Agosto 2026 ──
+  20260802-Padres-que-Modelan-Paz-y-Restauracion-en-el-Hogar-Luis-Solis:
+    etiquetas: [Padres, Restauración, Familia]
+  20260809-Cuando-la-Perdida-Toca-Nuestra-Casa-Rommel-Salazar:
+    etiquetas: [Sufrimiento, Sanidad, Familia]
+  20260816-Cuando-un-Hijo-Debe-Dejar-de-Honrar-a-Sus-Padres-Jonathan-Proano:
+    etiquetas: [Hijos, Padres, Familia]
+  20260816-Hijos-Que-Se-Preocupan-por-el-Cuidado-de-Sus-Padres-Lenin-Garcia:
+    etiquetas: [Hijos, Padres, Familia]
+  20260830-Cultivando-el-Amor-en-la-Familia-Luis-Solis:
+    etiquetas: [Matrimonio, Familia]
+
+  # ── Septiembre 2026 ──
+  20260906-Corazones-Distantes-el-Peligro-de-Juzgar-Lo-Que-No-Puedes-Entender-Lenin-Garcia:
+    etiquetas: [Matrimonio, Restauración]
+  20260906-Tu-Historia-Detras-de-una-Ventana-Rommel-Salazar:
+    etiquetas: [Sufrimiento, Matrimonio, Restauración]
+  20260920-Batallando-con-los-Gigantes-para-Obtener-el-Corazon-de-Dios-Luis-Solis:
+    etiquetas: [Carácter, Fe]
+
+  # ── Octubre 2026 ──
+  20261004-De-Hijos-del-Trueno-a-Hijos-de-Amor-Luis-Solis:
+    etiquetas: [Carácter]
+  20261011-Un-Inmigrante-Huerfano-Triunfa-en-Egipto-Luis-Solis:
+    etiquetas: [Sufrimiento, Fe, Carácter]
+  20261013-La-Dinamita-Que-Te-Transforma-Josue-Romero:
+    etiquetas: [Evangelio, Fe]
+  20261018-Una-Familia-para-Cada-Tiempo-un-Dios-para-Todas-las-Estaciones-Lenin-Garcia:
+    etiquetas: [Familia, Restauración]
+  20261025-Nos-Amamos-Pero-Nos-Herimos-las-Pequenas-Cosas-Que-Destruyen-una-Familia-Lenin-Garcia:
+    etiquetas: [Familia, Matrimonio, Restauración]
+
+  # ── Noviembre 2026 ──
+  20261101-Un-Hogar-Que-Se-Edifica-en-el-Amor-Estuardo-Figueroa:
+    etiquetas: [Matrimonio, Familia]
+  20261101-Un-Hogar-que-se-Edifica-en-el-Amor-Cristiano-Jonathan-Proano:
+    etiquetas: [Matrimonio, Familia]
+  20261102-Un-Ministerio-Fiel-y-Comprometido-con-Dios-en-Medio-del-Sufrimiento-Luis-Solis:
+    etiquetas: [Servicio, Sufrimiento, Iglesia]
+  20261108-Disenados-para-el-Servicio-a-Dios-y-al-Projimo-Luis-Solis:
+    etiquetas: [Servicio, Iglesia]
+  20261108-La-Grandeza-de-Tomar-la-Toalla-Lenin-Garcia:
+    etiquetas: [Servicio, Matrimonio, Familia]
+  20261115-Mi-Vida-y-Mi-Servicio-Aportan-al-Desarrollo-del-Pais-Luis-Solis:
+    etiquetas: [Servicio, Fe]

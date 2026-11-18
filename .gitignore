@@ -12,3 +12,7 @@ desktop.ini
 
 # Trabajo local (no se publica)
 _local/
+
+# Salida del armado del catálogo (se publica desde la Action, no se versiona)
+_site/
+__pycache__/
