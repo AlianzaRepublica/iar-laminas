@@ -1,6 +1,7 @@
 """Pruebas del armado del catálogo. Correr con:  python3 -m unittest discover -s herramientas -v"""
 import datetime as dt
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -114,6 +115,115 @@ class TituloDesdeNombre(unittest.TestCase):
 
     def test_sin_predicador(self):
         self.assertEqual(c.titulo_desde_nombre('20261122-un-powerpoint', []), 'Un powerpoint')
+
+
+FICHAS = c.Fichas(etiquetas=['Familia', 'Servicio', 'Iglesia'],
+                  alias={c.clave('Jonathan Ricardo Proaño Alcívar'): 'Jonathan Proaño'},
+                  sermones={})
+META_SERMON = c.Meta(
+    titulo='La grandeza de tomar la toalla', autor='Pr. Lenin García',
+    asunto='Láminas del sermón «La grandeza de tomar la toalla», predicado por Pr. Lenin García en la '
+           'Iglesia Alianza República el domingo 8 de noviembre de 2026. Pasaje: Juan 13:1-17 (RV60).',
+    creador='Jonathan Proaño, con asistencia de Claude Code (skill /sermon v1.4.1)', paginas=15)
+META_POWERPOINT = c.Meta(titulo='Presentación1', autor='HP', asunto='',
+                         creador='Microsoft® PowerPoint® para Microsoft 365', paginas=20)
+ID = '20261108-La-Grandeza-de-Tomar-la-Toalla-Lenin-Garcia'
+FECHA = dt.date(2026, 11, 8)
+
+
+class ArmarEntrada(unittest.TestCase):
+    def test_pdf_de_sermon_usa_sus_metadatos(self):
+        e, pagina, avisos = c.armar_entrada(ID, FECHA, META_SERMON, {'etiquetas': ['Servicio']}, FICHAS)
+        self.assertEqual(e['titulo'], 'La grandeza de tomar la toalla')
+        self.assertEqual(e['predicadores'], ['Pr. Lenin García'])
+        self.assertEqual(e['pasaje'], 'Juan 13:1-17 (RV60)')
+        self.assertEqual(e['libros'], ['Juan'])
+        self.assertEqual((e['fecha'], e['dia']), ('2026-11-08', 'domingo'))
+        self.assertEqual(e['etiquetas'], ['Servicio'])
+        self.assertEqual(e['origen'], 'sermon')
+        self.assertEqual(pagina, 1)
+        self.assertEqual(avisos, [])
+
+    def test_la_ficha_gana(self):
+        ficha = {'titulo': 'Otro título', 'predicador': 'Jonathan Ricardo Proaño Alcívar',
+                 'pasaje': 'Hechos 2:42-47', 'etiquetas': ['Iglesia']}
+        e, _, avisos = c.armar_entrada(ID, FECHA, META_SERMON, ficha, FICHAS)
+        self.assertEqual((e['titulo'], e['predicadores'], e['pasaje'], e['libros']),
+                         ('Otro título', ['Jonathan Proaño'], 'Hechos 2:42-47', ['Hechos']))
+        self.assertEqual(avisos, [])
+
+    def test_powerpoint_no_usa_title_ni_author(self):
+        e, _, avisos = c.armar_entrada('20261122-Un-PowerPoint-Juan-Perez', dt.date(2026, 11, 22),
+                                       META_POWERPOINT, {}, FICHAS)
+        self.assertEqual(e['origen'], 'otro')
+        self.assertEqual(e['predicadores'], [])
+        self.assertEqual(e['titulo'], 'Un PowerPoint Juan Perez')
+        self.assertIsNone(e['pasaje'])
+        self.assertEqual(len(avisos), 4)  # predicador, título, pasaje y etiquetas
+
+    def test_powerpoint_con_ficha_completa(self):
+        ficha = {'titulo': 'Un PowerPoint', 'predicador': 'Juan Pérez', 'pasaje': 'Hechos 2:42-47',
+                 'etiquetas': ['Iglesia'], 'portada': 2}
+        e, pagina, avisos = c.armar_entrada('20261122-Un-PowerPoint-Juan-Perez', dt.date(2026, 11, 22),
+                                            META_POWERPOINT, ficha, FICHAS)
+        self.assertEqual((e['titulo'], e['predicadores'], pagina, avisos),
+                         ('Un PowerPoint', ['Juan Pérez'], 2, []))
+
+    def test_portada_fuera_de_rango(self):
+        _, pagina, avisos = c.armar_entrada(ID, FECHA, META_SERMON, {'etiquetas': ['Servicio'], 'portada': 99}, FICHAS)
+        self.assertEqual(pagina, 1)
+        self.assertEqual(len(avisos), 1)
+
+    def test_dos_predicadores_en_author(self):
+        meta = c.Meta(titulo='El mejor papá del mundo', autor='Pr. Luis Solís y Jacqueline Hernández',
+                      asunto='… Pasaje: Mateo 1:18–25 (RV60).', creador='… (skill /sermon v1.4.1)', paginas=38)
+        e, _, _ = c.armar_entrada('20260621-El-Mejor-Papa-del-Mundo-Luis-Solis', dt.date(2026, 6, 21),
+                                  meta, {'etiquetas': ['Familia']}, FICHAS)
+        self.assertEqual(e['predicadores'], ['Pr. Luis Solís', 'Jacqueline Hernández'])
+
+
+class CargarFichas(unittest.TestCase):
+    def escribir(self, texto):
+        carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(carpeta.cleanup)
+        ruta = Path(carpeta.name) / 'fichas.yml'
+        ruta.write_text(texto, encoding='utf-8')
+        return ruta
+
+    def test_valida(self):
+        fichas, avisos = c.cargar_fichas(self.escribir(
+            'etiquetas: [Familia]\n'
+            'predicadores:\n  Jonathan Ricardo Proaño Alcívar: Jonathan Proaño\n'
+            'sermones:\n  20261108-X:\n    etiquetas: [Familia]\n'))
+        self.assertEqual(fichas.etiquetas, ['Familia'])
+        self.assertEqual(fichas.alias[c.clave('Jonathan Ricardo Proaño Alcívar')], 'Jonathan Proaño')
+        self.assertEqual(fichas.sermones['20261108-X'], {'etiquetas': ['Familia']})
+        self.assertEqual(avisos, [])
+
+    def test_yaml_roto_es_fatal(self):
+        with self.assertRaises(c.ErrorFatal):
+            c.cargar_fichas(self.escribir('etiquetas: [Familia\n'))
+
+    def test_etiquetas_no_lista_es_fatal(self):
+        with self.assertRaises(c.ErrorFatal):
+            c.cargar_fichas(self.escribir('sermones:\n  20261108-X:\n    etiquetas: Familia\n'))
+
+    def test_portada_invalida_es_fatal(self):
+        with self.assertRaises(c.ErrorFatal):
+            c.cargar_fichas(self.escribir('sermones:\n  20261108-X:\n    portada: cero\n'))
+
+    def test_campo_desconocido_avisa(self):
+        _, avisos = c.cargar_fichas(self.escribir('sermones:\n  20261108-X:\n    tema: Familia\n'))
+        self.assertEqual(len(avisos), 1)
+
+    def test_sin_archivo_avisa(self):
+        fichas, avisos = c.cargar_fichas(Path('/no/existe/fichas.yml'))
+        self.assertEqual(fichas.sermones, {})
+        self.assertEqual(len(avisos), 1)
+
+    def test_ficha_vacia_es_valida(self):
+        fichas, _ = c.cargar_fichas(self.escribir('sermones:\n  20261108-X:\n'))
+        self.assertEqual(fichas.sermones['20261108-X'], {})
 
 
 if __name__ == '__main__':
