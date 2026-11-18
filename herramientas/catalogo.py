@@ -14,11 +14,19 @@ Requiere Python 3.12+, pyyaml, pillow y poppler-utils (pdfinfo, pdftoppm).
 """
 from __future__ import annotations
 
+import argparse
 import datetime as dt
+import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote, urljoin
 
 import yaml
 
@@ -329,3 +337,229 @@ def armar_entrada(id_: str, fecha: dt.date, meta: Meta, ficha: dict,
         'origen': origen,
     }
     return entrada, pagina, avisos
+
+
+BASE_URL = 'https://alianzarepublica.github.io/iar-laminas/'
+REPO_URL = 'https://github.com/AlianzaRepublica/iar-laminas'
+LICENCIA = {'nombre': 'CC BY-NC-SA 4.0', 'url': 'https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es'}
+ANCHO_PORTADA = 800
+
+
+# ── PDF y portadas ─────────────────────────────────────────────────────────
+
+CLAVES_PDFINFO = ('Title', 'Subject', 'Keywords', 'Author', 'Creator', 'Producer', 'CreationDate',
+                  'ModDate', 'Custom Metadata', 'Metadata Stream', 'Tagged', 'UserProperties',
+                  'Suspects', 'Form', 'JavaScript', 'Pages', 'Encrypted', 'Page size', 'Page rot',
+                  'File size', 'Optimized', 'PDF version')
+RE_LINEA_PDFINFO = re.compile(r'^(' + '|'.join(map(re.escape, CLAVES_PDFINFO)) + r'):\s*(.*)$')
+
+
+def leer_pdfinfo(pdf: Path) -> Meta:
+    r = subprocess.run(['pdfinfo', '-enc', 'UTF-8', str(pdf)], capture_output=True)
+    if r.returncode != 0:
+        detalle = r.stderr.decode('utf-8', 'replace').strip()
+        raise ErrorFatal(f'no pude leer {pdf.name} (¿PDF dañado?): {detalle}')
+    campos: dict[str, str] = {}
+    ultima = None
+    for linea in r.stdout.decode('utf-8', 'replace').splitlines():
+        m = RE_LINEA_PDFINFO.match(linea)
+        if m:
+            ultima = m[1]
+            campos.setdefault(ultima, m[2].strip())
+        elif ultima:  # un valor con saltos de línea continúa en la línea siguiente
+            campos[ultima] = (campos[ultima] + ' ' + linea.strip()).strip()
+    try:
+        paginas = int(campos.get('Pages', '0'))
+    except ValueError:
+        paginas = 0
+    if paginas < 1:
+        raise ErrorFatal(f'{pdf.name} no tiene páginas legibles')
+    return Meta(campos.get('Title', ''), campos.get('Author', ''), campos.get('Subject', ''),
+                campos.get('Creator', ''), paginas)
+
+
+def renderizar_portada(pdf: Path, pagina: int, destino: Path) -> tuple[int, int]:
+    """Página `pagina` del PDF → WebP de ANCHO_PORTADA px de ancho. Devuelve (ancho, alto)."""
+    from PIL import Image  # solo hace falta aquí; las pruebas de reglas no lo necesitan
+
+    with tempfile.TemporaryDirectory() as tmp:
+        prefijo = Path(tmp) / 'portada'
+        r = subprocess.run(['pdftoppm', '-f', str(pagina), '-l', str(pagina), '-singlefile',
+                            '-scale-to-x', str(ANCHO_PORTADA), '-scale-to-y', '-1', '-png',
+                            str(pdf), str(prefijo)], capture_output=True)
+        png = prefijo.with_suffix('.png')
+        if r.returncode != 0 or not png.exists():
+            detalle = r.stderr.decode('utf-8', 'replace').strip()
+            raise ErrorFatal(f'no pude generar la portada de {pdf.name}: {detalle}')
+        with Image.open(png) as imagen:
+            rgb = imagen.convert('RGB')
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        rgb.save(destino, 'WEBP', quality=80, method=6)
+        return rgb.size
+
+
+# ── Salida para GitHub Pages ───────────────────────────────────────────────
+
+@dataclass
+class Resultado:
+    sermones: list[dict]
+    omitidos: list[tuple[str, str]]       # (ruta, motivo)
+    avisos_generales: list[str]
+    avisos_por_id: dict[str, list[str]]
+
+
+def buscar_pdfs(raiz: Path, excluir: Path) -> list[Path]:
+    """Todos los PDF del repo, en orden, sin entrar a `_*`, `.*`, herramientas/ ni la salida."""
+    pdfs = []
+    for carpeta, subcarpetas, archivos in os.walk(raiz):
+        actual = Path(carpeta)
+        subcarpetas[:] = sorted(n for n in subcarpetas
+                                if not n.startswith(('_', '.')) and n != 'herramientas'
+                                and (actual / n).resolve() != excluir)
+        pdfs += [actual / a for a in sorted(archivos) if a.lower().endswith('.pdf')]
+    return pdfs
+
+
+def preparar_salida(raiz: Path, salida: Path) -> None:
+    """Vacía la carpeta de salida sin arriesgar nada que no sea una salida anterior."""
+    if salida == raiz or raiz.is_relative_to(salida):
+        raise ErrorFatal(f'la salida ({salida}) no puede ser el repo ni contenerlo')
+    if salida.exists():
+        if any(salida.iterdir()) and not (salida / 'catalogo.json').exists():
+            raise ErrorFatal(f'{salida} ya existe y no parece una salida anterior; elige otra carpeta')
+        shutil.rmtree(salida)
+    (salida / 'pdf').mkdir(parents=True)
+    (salida / 'portadas').mkdir()
+
+
+def pagina_indice(total: int) -> str:
+    return f'''<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Láminas de nuestros sermones · Iglesia Alianza República</title>
+<style>body{{font:17px/1.6 system-ui,sans-serif;max-width:38rem;margin:4rem auto;padding:0 1.25rem;color:#1b1a1a}}a{{color:#B51740}}</style>
+</head>
+<body>
+<h1>Láminas de nuestros sermones</h1>
+<p>Aquí se publican las láminas de la Iglesia Alianza República ({total} sermones): cada PDF, su portada y el <a href="catalogo.json">catálogo</a> que usa nuestra web.</p>
+<p>Para explorarlas, entra al repositorio: <a href="{REPO_URL}">github.com/AlianzaRepublica/iar-laminas</a>.</p>
+<p><small>Licencia <a href="{LICENCIA['url']}">{LICENCIA['nombre']}</a>.</small></p>
+</body>
+</html>
+'''
+
+
+def construir(raiz: Path, salida: Path, base_url: str) -> Resultado:
+    raiz, salida = raiz.resolve(), salida.resolve()
+    fichas, avisos_generales = cargar_fichas(raiz / 'fichas.yml')
+    pdfs = buscar_pdfs(raiz, salida)
+    preparar_salida(raiz, salida)
+    sermones: list[dict] = []
+    omitidos: list[tuple[str, str]] = []
+    avisos_por_id: dict[str, list[str]] = {}
+    vistos: dict[str, str] = {}
+    for pdf in pdfs:
+        id_, ruta = pdf.stem, pdf.relative_to(raiz).as_posix()
+        fecha = fecha_del_nombre(id_)
+        if fecha is None:
+            omitidos.append((ruta, 'el nombre no empieza con la fecha (AAAAMMDD-); no se publica'))
+            continue
+        if id_ in vistos:
+            omitidos.append((ruta, f'ya hay otro PDF con el mismo nombre ({vistos[id_]}); no se publica'))
+            continue
+        vistos[id_] = ruta
+        meta = leer_pdfinfo(pdf)
+        entrada, pagina, avisos = armar_entrada(id_, fecha, meta, fichas.sermones.get(id_, {}), fichas)
+        ancho, alto = renderizar_portada(pdf, pagina, salida / 'portadas' / f'{id_}.webp')
+        shutil.copyfile(pdf, salida / 'pdf' / f'{id_}.pdf')
+        origen = entrada.pop('origen')
+        sermones.append({
+            **entrada,
+            'pdf': urljoin(base_url, f'pdf/{quote(id_)}.pdf'),
+            'portada': urljoin(base_url, f'portadas/{quote(id_)}.webp'),
+            'portadaAncho': ancho,
+            'portadaAlto': alto,
+            'paginas': meta.paginas,
+            'bytes': pdf.stat().st_size,
+            'origen': origen,
+            'avisos': avisos,
+        })
+        if avisos:
+            avisos_por_id[id_] = avisos
+    for id_ in sorted(set(fichas.sermones) - set(vistos)):
+        avisos_generales.append(f'la ficha «{id_}» no tiene PDF (¿se renombró o se borró el archivo?)')
+    sermones.sort(key=lambda s: s['id'])
+    sermones.sort(key=lambda s: s['fecha'], reverse=True)
+    presentes = {libro for s in sermones for libro in s['libros']}
+    catalogo = {
+        'version': 1,
+        'generado': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'base': base_url,
+        'repo': REPO_URL,
+        'licencia': LICENCIA,
+        'etiquetas': fichas.etiquetas,
+        'libros': [libro for libro in ORDEN_LIBROS if libro in presentes],
+        'sermones': sermones,
+    }
+    (salida / 'catalogo.json').write_text(json.dumps(catalogo, ensure_ascii=False, indent=2) + '\n',
+                                         encoding='utf-8')
+    (salida / 'index.html').write_text(pagina_indice(len(sermones)), encoding='utf-8')
+    return Resultado(sermones, omitidos, avisos_generales, avisos_por_id)
+
+
+# ── Informe y línea de comandos ────────────────────────────────────────────
+
+def _escapar(texto: str, propiedad: bool = False) -> str:
+    """Escapa texto para los comandos de GitHub Actions (::warning …)."""
+    texto = texto.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+    return texto.replace(':', '%3A').replace(',', '%2C') if propiedad else texto
+
+
+def informar(res: Resultado, en_actions: bool, resumen: str | None) -> None:
+    filas = ([('omitido', ruta, motivo) for ruta, motivo in res.omitidos]
+             + [('aviso', 'fichas.yml', a) for a in res.avisos_generales]
+             + [('aviso', id_, a) for id_, avisos in res.avisos_por_id.items() for a in avisos])
+    total_avisos = sum(1 for tipo, _, _ in filas if tipo == 'aviso')
+    print(f'{len(res.sermones)} sermones publicados · {len(res.omitidos)} omitidos · {total_avisos} avisos')
+    for tipo, quien, texto in filas:
+        print(f'  [{tipo}] {quien}: {texto}')
+        if en_actions:
+            print(f'::warning title={_escapar(quien, True)}::{_escapar(texto)}')
+    if resumen:
+        with open(resumen, 'a', encoding='utf-8') as f:
+            f.write(f'## Catálogo de láminas\n\n**{len(res.sermones)}** sermones publicados · '
+                    f'**{len(res.omitidos)}** omitidos · **{total_avisos}** avisos\n\n')
+            if not filas:
+                f.write('Todo en orden: ningún aviso. ✅\n')
+                return
+            f.write('| Tipo | Archivo | Qué pasó |\n|---|---|---|\n')
+            for tipo, quien, texto in filas:
+                limpio = texto.replace('|', r'\|')
+                f.write(f'| {tipo} | `{quien}` | {limpio} |\n')
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description='Arma el catálogo y las portadas de las láminas.')
+    ap.add_argument('--raiz', type=Path, default=Path(__file__).resolve().parent.parent,
+                    help='carpeta del repo (por defecto, la que contiene herramientas/)')
+    ap.add_argument('--salida', type=Path, help='carpeta de salida (por defecto, RAIZ/_site)')
+    ap.add_argument('--base-url', default=BASE_URL, help='URL pública donde quedará la salida')
+    a = ap.parse_args(argv)
+    raiz = a.raiz.resolve()
+    salida = (a.salida or raiz / '_site').resolve()
+    en_actions = os.environ.get('GITHUB_ACTIONS') == 'true'
+    try:
+        res = construir(raiz, salida, a.base_url.rstrip('/') + '/')
+    except ErrorFatal as e:
+        print(f'ERROR: {e}', file=sys.stderr)
+        if en_actions:
+            print(f'::error title=Catálogo de láminas::{_escapar(str(e))}')
+        return 1
+    informar(res, en_actions, os.environ.get('GITHUB_STEP_SUMMARY'))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

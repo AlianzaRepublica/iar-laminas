@@ -1,5 +1,7 @@
 """Pruebas del armado del catálogo. Correr con:  python3 -m unittest discover -s herramientas -v"""
 import datetime as dt
+import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -224,6 +226,84 @@ class CargarFichas(unittest.TestCase):
     def test_ficha_vacia_es_valida(self):
         fichas, _ = c.cargar_fichas(self.escribir('sermones:\n  20261108-X:\n'))
         self.assertEqual(fichas.sermones['20261108-X'], {})
+
+
+def pdf_minimo(titulo=None, autor=None, asunto=None, creador=None) -> bytes:
+    """Un PDF válido de una página en blanco (160×90 pt), con metadatos ASCII opcionales."""
+    objetos = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 90] >>']
+    info = {'Title': titulo, 'Author': autor, 'Subject': asunto, 'Creator': creador}
+    campos = ' '.join(f'/{k} ({v})' for k, v in info.items() if v)
+    if campos:
+        objetos.append(f'<< {campos} >>'.encode('ascii'))
+    pdf = bytearray(b'%PDF-1.4\n')
+    posiciones = []
+    for n, cuerpo in enumerate(objetos, start=1):
+        posiciones.append(len(pdf))
+        pdf += f'{n} 0 obj\n'.encode() + cuerpo + b'\nendobj\n'
+    xref = len(pdf)
+    pdf += f'xref\n0 {len(objetos) + 1}\n0000000000 65535 f \n'.encode()
+    for p in posiciones:
+        pdf += f'{p:010d} 00000 n \n'.encode()
+    info_ref = f' /Info {len(objetos)} 0 R' if campos else ''
+    pdf += f'trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R{info_ref} >>\nstartxref\n{xref}\n%%EOF\n'.encode()
+    return bytes(pdf)
+
+
+@unittest.skipUnless(shutil.which('pdfinfo') and shutil.which('pdftoppm'), 'requiere poppler-utils')
+class Construir(unittest.TestCase):
+    def test_arma_catalogo_portadas_y_pdf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp) / 'repo'
+            mes = raiz / '2026' / '11 Noviembre 2026'
+            mes.mkdir(parents=True)
+            (mes / '20261108-Prueba-Ana-Paz.pdf').write_bytes(pdf_minimo(
+                titulo='Prueba', autor='Ana Paz', asunto='Pasaje: Juan 1:1 (RV60).', creador='skill /sermon v9'))
+            (mes / 'sin-fecha.pdf').write_bytes(pdf_minimo())
+            (raiz / 'fichas.yml').write_text(
+                'etiquetas: [Fe]\nsermones:\n'
+                '  20261108-Prueba-Ana-Paz:\n    etiquetas: [Fe]\n'
+                '  20990101-Huerfana:\n    etiquetas: [Fe]\n', encoding='utf-8')
+            salida = raiz / '_site'
+            res = c.construir(raiz, salida, 'https://ejemplo.org/laminas/')
+            cat = json.loads((salida / 'catalogo.json').read_text(encoding='utf-8'))
+            self.assertEqual(cat['version'], 1)
+            self.assertEqual([s['id'] for s in cat['sermones']], ['20261108-Prueba-Ana-Paz'])
+            s = cat['sermones'][0]
+            self.assertEqual((s['titulo'], s['predicadores'], s['libros'], s['etiquetas']),
+                             ('Prueba', ['Ana Paz'], ['Juan'], ['Fe']))
+            self.assertEqual(s['pdf'], 'https://ejemplo.org/laminas/pdf/20261108-Prueba-Ana-Paz.pdf')
+            self.assertEqual(s['portada'], 'https://ejemplo.org/laminas/portadas/20261108-Prueba-Ana-Paz.webp')
+            self.assertEqual((s['portadaAncho'], s['portadaAlto'], s['paginas']), (800, 450, 1))
+            self.assertEqual(list(s), ['id', 'titulo', 'predicadores', 'fecha', 'dia', 'pasaje', 'libros',
+                                       'etiquetas', 'pdf', 'portada', 'portadaAncho', 'portadaAlto',
+                                       'paginas', 'bytes', 'origen', 'avisos'])
+            self.assertEqual((cat['libros'], cat['etiquetas']), (['Juan'], ['Fe']))
+            self.assertTrue((salida / 'pdf' / '20261108-Prueba-Ana-Paz.pdf').exists())
+            self.assertEqual((salida / 'portadas' / '20261108-Prueba-Ana-Paz.webp').read_bytes()[8:12], b'WEBP')
+            self.assertTrue((salida / 'index.html').exists())
+            self.assertEqual([r for r, _ in res.omitidos], ['2026/11 Noviembre 2026/sin-fecha.pdf'])
+            self.assertTrue(any('20990101-Huerfana' in a for a in res.avisos_generales))
+
+    def test_pdf_danado_es_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp) / 'repo'
+            raiz.mkdir()
+            (raiz / '20261108-Roto.pdf').write_bytes(b'esto no es un pdf')
+            with self.assertRaises(c.ErrorFatal):
+                c.construir(raiz, raiz / '_site', 'https://ejemplo.org/')
+
+    def test_no_borra_una_carpeta_ajena(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp) / 'repo'
+            raiz.mkdir()
+            ajena = Path(tmp) / 'ajena'
+            ajena.mkdir()
+            (ajena / 'importante.txt').write_text('no me borres')
+            with self.assertRaises(c.ErrorFatal):
+                c.construir(raiz, ajena, 'https://ejemplo.org/')
+            self.assertTrue((ajena / 'importante.txt').exists())
 
 
 if __name__ == '__main__':
