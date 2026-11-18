@@ -1,0 +1,80 @@
+name: Publicar láminas
+
+# Arma el catálogo y las portadas de las láminas y los publica en GitHub Pages,
+# junto con los PDF. Luego avisa a Cloudflare para que la web se recompile.
+# En un pull request solo valida (pruebas + armado), sin publicar.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  armar:
+    name: Armar catálogo y portadas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Instalar poppler (pdfinfo y pdftoppm)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends poppler-utils
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Instalar dependencias
+        run: pip install --quiet pyyaml pillow
+
+      - name: Pruebas
+        run: python -m unittest discover -s herramientas -v
+
+      - name: Armar catálogo y portadas
+        run: python herramientas/catalogo.py --salida _site
+
+      - name: Subir la salida para Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  publicar:
+    name: Publicar en GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: armar
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  avisar:
+    name: Recompilar la web (Cloudflare)
+    if: github.event_name != 'pull_request'
+    needs: publicar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Llamar al deploy hook
+        env:
+          HOOK: ${{ secrets.CF_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice title=Cloudflare::Falta el secreto CF_DEPLOY_HOOK; la web tomará el catálogo nuevo en su próximo deploy."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "$HOOK" > /dev/null
+          echo "Cloudflare avisado: la web se está recompilando."
